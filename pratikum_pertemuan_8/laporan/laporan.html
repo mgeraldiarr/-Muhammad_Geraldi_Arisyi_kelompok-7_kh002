@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Laporan Praktikum Model User & Admin</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 11pt; line-height: 1.5; color: #1a1a1a; }
+  h1 { font-size: 17pt; text-align: center; margin: 0 0 4px; }
+  .sub { text-align: center; color: #444; margin-bottom: 18px; }
+  h2 { font-size: 13.5pt; border-bottom: 2px solid #3f51b5; padding-bottom: 3px; margin-top: 26px; }
+  h3 { font-size: 11.5pt; margin: 16px 0 6px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { border: 1px solid #bbb; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #e8eaf6; }
+  pre { background: #f5f5f7; border: 1px solid #ddd; border-radius: 6px; padding: 8px 10px; font-size: 8.8pt; line-height: 1.35; white-space: pre-wrap; page-break-inside: avoid; }
+  code { font-family: Consolas, monospace; font-size: 9.5pt; }
+  .shots { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  figure { margin: 0; width: 31%; text-align: center; page-break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid #ccc; border-radius: 6px; }
+  figcaption { font-size: 8.8pt; color: #333; margin-top: 3px; }
+  .ok { color: #1b7f3b; font-weight: 600; }
+  .pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>Laporan Praktikum Flutter<br>Model &amp; Service User dan Admin</h1>
+<div class="sub">Muhammad Geraldi Arisyi &nbsp;|&nbsp; NIM 20240801054 &nbsp;|&nbsp; Kelompok 7</div>
+
+<h2>1. Ketentuan Angka Berdasarkan NIM</h2>
+<table>
+  <tr><th>Keterangan</th><th>Nilai</th></tr>
+  <tr><td>NIM</td><td>20240801054</td></tr>
+  <tr><td>Tiga digit terakhir</td><td>054</td></tr>
+  <tr><td>Nilai N (angka tengah "5" digeser ke belakang)</td><td>045</td></tr>
+  <tr><td>ID User = 1499 + 054</td><td><b>1553</b></td></tr>
+  <tr><td>ID Admin = 792 + 054</td><td><b>846</b></td></tr>
+</table>
+<p>Perhitungan ID mengikuti contoh pada modul (NIM 202312345 &rarr; ID User = 1499 + 345), yaitu memakai tiga digit
+terakhir NIM. Seluruh angka disimpan di satu tempat, <code>lib/config/nim_config.dart</code>, sehingga Model, Service,
+dan tampilan memakai nilai yang sama.</p>
+
+<h2>2. Struktur File Model dan Service</h2>
+<pre>flutter_api/lib/
+├── main.dart                      # Entry point + navigasi tab User / Admin
+├── config/
+│   └── nim_config.dart            # NIM, nilai N, ID User (1553), ID Admin (846)
+├── models/
+│   ├── user.dart                  # Model User  (id, name, email, city)
+│   └── admin.dart                 # Model Admin (id, name, email, department)
+├── services/
+│   ├── user_service.dart          # GET, POST, PUT, PATCH, DELETE User
+│   ├── admin_service.dart         # getAdmins(), getAdmin(id), deleteAdmin(id)
+│   └── local_json_storage.dart    # Penyimpanan JSON lokal (dipakai kedua service)
+├── screens/
+│   ├── user_screens.dart          # Daftar User + Detail User
+│   ├── user_api_tester_screen.dart# Pengujian GET/POST/PUT/PATCH/DELETE User
+│   └── admin_screens.dart         # Daftar Admin + Detail Admin + Hapus Admin
+└── widgets/
+    └── common_widgets.dart        # Kolom cari ID, baris detail, tampilan error</pre>
+<p>Model dan Service User dipisahkan dari Model dan Service Admin. Data disimpan secara permanen di file
+<code>users.json</code> dan <code>admins.json</code> (Android/Desktop), atau di LocalStorage (Web), sehingga perubahan
+tetap ada setelah aplikasi ditutup. Data awal User diambil dari <code>GET https://jsonplaceholder.typicode.com/users</code>.</p>
+
+<h2>3. Implementasi Model User dan Model Admin</h2>
+<h3>Model User (<code>models/user.dart</code>)</h3>
+<pre>class User {
+  final int id;
+  final String name;
+  final String email;
+  final String city;
+
+  factory User.fromJson(Map&lt;String, dynamic&gt; json) {
+    // city bisa berasal dari "address.city" (JSONPlaceholder) atau "city"
+    ...
+    return User(id: ..., name: json['name'], email: json['email'], city: parsedCity);
+  }
+
+  Map&lt;String, dynamic&gt; toJson() =&gt; {'id': id, 'name': name, 'email': email, 'city': city};
+}</pre>
+<h3>Model Admin (<code>models/admin.dart</code>)</h3>
+<pre>class Admin {
+  final int id;
+  final String name;
+  final String email;
+  final String department;
+
+  factory Admin.fromJson(Map&lt;String, dynamic&gt; json) {
+    return Admin(
+      id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
+      name: json['name']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      department: json['department']?.toString() ?? '',
+    );
+  }
+}</pre>
+<p><code>fromJson()</code> mengubah data JSON (Map) menjadi objek Dart, sehingga tampilan cukup memakai properti
+seperti <code>admin.department</code> tanpa mengakses key Map secara langsung. ID yang tersimpan sebagai teks juga
+tetap terbaca sebagai angka.</p>
+
+<h2>4. Proses Pengambilan Data (GET)</h2>
+<pre>// User
+static Future&lt;List&lt;User&gt;&gt; getUsers() async {
+  final data = await _storage.read();
+  return data.map(User.fromJson).toList();
+}
+static Future&lt;User&gt; getUser(int id) async { ... throw Exception('User dengan ID $id tidak ditemukan'); }
+
+// Admin
+static Future&lt;List&lt;Admin&gt;&gt; getAdmins() async { ... return data.map(Admin.fromJson).toList(); }
+static Future&lt;Admin&gt; getAdmin(int id) async { ... throw Exception('Admin dengan ID $id tidak ditemukan'); }</pre>
+<p>Saat aplikasi pertama kali dibuka, <code>LocalJsonStorage.read()</code> mengambil data User dari JSONPlaceholder
+(memakai data cadangan jika sedang offline) lalu menyimpannya ke file JSON. Pada pembukaan berikutnya, data dibaca
+dari file tersebut. Hasilnya dikonversi menjadi <code>List&lt;User&gt;</code> / <code>List&lt;Admin&gt;</code> dan
+ditampilkan dengan <code>FutureBuilder</code>, yang menampilkan indikator loading, pesan error, atau daftar data.</p>
+
+<h2>5. Penambahan, Perubahan, dan Penghapusan Data User</h2>
+<table>
+  <tr><th>Method</th><th>Fungsi Service</th><th>Proses</th></tr>
+  <tr><td>POST</td><td><code>createUser(name, email, city)</code></td><td>Menambahkan User baru dengan ID tetap dari NIM, yaitu <b>1553</b>. Jika ID 1553 sudah ada, muncul error agar data tidak ganda.</td></tr>
+  <tr><td>PUT</td><td><code>updateUser(id, name, email)</code></td><td>Mengganti nama dan email User; kota tetap.</td></tr>
+  <tr><td>PATCH</td><td><code>patchUser(id)</code></td><td>Hanya mengubah nama dengan menambahkan teks <b>" - Flutter Developer"</b> (tidak ditambahkan dua kali).</td></tr>
+  <tr><td>DELETE</td><td><code>deleteUser(id)</code></td><td>Menghapus User berdasarkan ID; mengembalikan <code>true</code> jika berhasil dan <code>false</code> jika ID tidak ada.</td></tr>
+</table>
+<p>Setiap perubahan langsung ditulis ulang ke <code>users.json</code>. Semua method diuji lewat halaman
+<b>Test API User</b> (tombol di kanan bawah daftar User).</p>
+
+<h2>6. Penghapusan Data Admin</h2>
+<pre>static Future&lt;bool&gt; deleteAdmin(int id) async {
+  final data = await _storage.read();
+  final before = data.length;
+  data.removeWhere((e) =&gt; e['id'] == id);
+  if (data.length == before) return false;   // ID tidak ditemukan
+  await _storage.write(data);                // simpan ke admins.json
+  return true;
+}</pre>
+<p>Admin bisa dihapus dari ikon tempat sampah di daftar Admin atau dari tombol <b>Hapus Admin (DELETE)</b> di halaman
+detail. Sebelum menghapus, aplikasi meminta konfirmasi. Setelah berhasil, muncul SnackBar
+"DELETE berhasil: Admin ID 846 dihapus" dan daftar Admin langsung diperbarui.</p>
+
+<h2 class="pb">7. Tampilan Akhir Aplikasi dan Hasil Pengujian</h2>
+<h3>a. Daftar User dan pengujian CRUD User</h3>
+<div class="shots">
+  <figure><img src="screenshots/01_daftar_user.png"><figcaption>1. Daftar User (GET semua data)</figcaption></figure>
+  <figure><img src="screenshots/02_get_user.png"><figcaption>2. GET User berdasarkan ID 1</figcaption></figure>
+  <figure><img src="screenshots/03_post_user.png"><figcaption>3. POST User baru, ID 1553</figcaption></figure>
+  <figure><img src="screenshots/04_put_user.png"><figcaption>4. PUT nama &amp; email ID 1553</figcaption></figure>
+  <figure><img src="screenshots/05_patch_user.png"><figcaption>5. PATCH: nama + " - Flutter Developer"</figcaption></figure>
+  <figure><img src="screenshots/06_daftar_user_setelah_post_put_patch.png"><figcaption>6. Daftar User setelah POST/PUT/PATCH</figcaption></figure>
+  <figure><img src="screenshots/07_detail_user_1553.png"><figcaption>7. Detail User berdasarkan ID 1553</figcaption></figure>
+  <figure><img src="screenshots/08_delete_user.png"><figcaption>8. DELETE User ID 1553</figcaption></figure>
+</div>
+
+<h3 class="pb">b. Daftar Admin, detail, dan penghapusan Admin</h3>
+<div class="shots">
+  <figure><img src="screenshots/09_daftar_admin.png"><figcaption>9. Daftar Admin (getAdmins); ID 846 disorot</figcaption></figure>
+  <figure><img src="screenshots/10_detail_admin_846.png"><figcaption>10. Detail Admin ID 846 (getAdmin)</figcaption></figure>
+  <figure><img src="screenshots/11_konfirmasi_hapus_admin.png"><figcaption>11. Konfirmasi hapus Admin 846</figcaption></figure>
+  <figure><img src="screenshots/12_daftar_admin_setelah_hapus.png"><figcaption>12. Admin 846 terhapus (deleteAdmin)</figcaption></figure>
+  <figure><img src="screenshots/13_detail_admin_846_tidak_ditemukan.png"><figcaption>13. Detail ID 846 setelah dihapus: tidak ditemukan</figcaption></figure>
+</div>
+
+<h3>c. Rekap hasil pengujian</h3>
+<table>
+  <tr><th>No</th><th>Fitur</th><th>Input</th><th>Hasil</th><th>Status</th></tr>
+  <tr><td>1</td><td>GET daftar User</td><td>-</td><td>10 User tampil</td><td class="ok">Berhasil</td></tr>
+  <tr><td>2</td><td>GET User by ID</td><td>ID 1</td><td>Leanne Graham</td><td class="ok">Berhasil</td></tr>
+  <tr><td>3</td><td>POST User</td><td>Muhammad Geraldi Arisyi</td><td>User ID 1553 dibuat</td><td class="ok">Berhasil</td></tr>
+  <tr><td>4</td><td>PUT User</td><td>ID 1553, Geraldi Arisyi</td><td>Nama &amp; email berubah</td><td class="ok">Berhasil</td></tr>
+  <tr><td>5</td><td>PATCH User</td><td>ID 1553</td><td>"Geraldi Arisyi - Flutter Developer"</td><td class="ok">Berhasil</td></tr>
+  <tr><td>6</td><td>Detail User</td><td>ID 1553</td><td>Data lengkap tampil</td><td class="ok">Berhasil</td></tr>
+  <tr><td>7</td><td>DELETE User</td><td>ID 1553</td><td>success: true</td><td class="ok">Berhasil</td></tr>
+  <tr><td>8</td><td>getAdmins()</td><td>-</td><td>6 Admin tampil</td><td class="ok">Berhasil</td></tr>
+  <tr><td>9</td><td>getAdmin(id)</td><td>ID 846</td><td>Detail Admin tampil</td><td class="ok">Berhasil</td></tr>
+  <tr><td>10</td><td>deleteAdmin(id)</td><td>ID 846</td><td>Admin terhapus, sisa 5</td><td class="ok">Berhasil</td></tr>
+  <tr><td>11</td><td>getAdmin(id) setelah dihapus</td><td>ID 846</td><td>Pesan "tidak ditemukan"</td><td class="ok">Berhasil</td></tr>
+</table>
+<p>Selain pengujian manual di atas, ada 11 pengujian otomatis (<code>flutter test</code>) di
+<code>test/widget_test.dart</code> yang menguji perhitungan ID dari NIM, <code>User.fromJson</code>,
+<code>Admin.fromJson</code>, seluruh method CRUD User, <code>getAdmins/getAdmin/deleteAdmin</code>, serta alur tampilan
+hapus Admin. Hasilnya: <b>All tests passed (11/11)</b>, dan <code>flutter analyze</code>: <b>No issues found</b>.</p>
+
+<h2>8. Kesimpulan</h2>
+<p>Aplikasi berhasil dikembangkan dengan Model baru <b>Admin</b> yang memiliki file Model (<code>admin.dart</code>) dan
+Service (<code>admin_service.dart</code>) sendiri, terpisah dari User. Model User tetap mendukung operasi GET, POST
+(ID 1553), PUT, PATCH (" - Flutter Developer"), dan DELETE. Model Admin mendukung <code>getAdmins()</code>,
+<code>getAdmin(id)</code>, dan <code>deleteAdmin(id)</code> dengan ID 846. Tampilan aplikasi menyediakan daftar User,
+daftar Admin, detail berdasarkan ID, dan penghapusan Admin, dan semua fitur berjalan sesuai fungsinya.</p>
+
+</body>
+</html>
