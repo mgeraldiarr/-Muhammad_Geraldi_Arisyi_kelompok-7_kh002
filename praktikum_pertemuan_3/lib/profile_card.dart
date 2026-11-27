@@ -7,12 +7,12 @@ class ProfileCard extends StatelessWidget {
   final int skorAktivitas;
 
   const ProfileCard({
-    Key? key,
+    super.key,
     required this.nama,
     required this.nim,
     required this.hobi,
     required this.skorAktivitas,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +24,7 @@ class ProfileCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(19.5), // 12 + (5 × 1.5)
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 10.0,
             offset: const Offset(0, 4),
           ),
